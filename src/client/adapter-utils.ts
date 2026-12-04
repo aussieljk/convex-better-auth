@@ -397,6 +397,9 @@ const generateQuery = (
     findIndex(schema, args) ?? {};
   const usableIndex =
     index?.indexDescriptor === "by_creation_time" ? undefined : index;
+  // A bound on createdAt cannot be a range of an index on other fields: that
+  // index ends in _creationTime, not createdAt. It is a static filter instead.
+  const boundInIndex = boundField !== "createdAt";
   const query = stream(ctx.db as any, schema).query(args.model as any);
   const hasValues =
     (values?.eq?.length ?? 0) > 0 ||
@@ -411,6 +414,9 @@ const generateQuery = (
           ? (q: any) => {
               for (const [idx, value] of (values?.eq ?? []).entries()) {
                 q = q.eq(usableIndex.fields[idx], value);
+              }
+              if (!boundInIndex) {
+                return q;
               }
               if (values?.lt !== undefined) {
                 q = q.lt(boundField, values.lt);
@@ -454,10 +460,11 @@ const generateQuery = (
       // Index used for all eq and range clauses, apply remaining clauses
       // incompatible with Convex statically.
       (w) =>
-        w.operator &&
-        ["contains", "starts_with", "ends_with", "ne", "not_in"].includes(
-          w.operator
-        )
+        (!boundInIndex && w.field === boundField) ||
+        (w.operator &&
+          ["contains", "starts_with", "ends_with", "ne", "not_in"].includes(
+            w.operator
+          ))
     );
   });
   return filteredQuery;
@@ -490,11 +497,11 @@ export const paginate = async <
       (w) =>
         w.field === "_id" &&
         w.operator &&
-        !["eq", "in", "not_in"].includes(w.operator)
+        !["eq", "in", "not_in", "ne"].includes(w.operator)
     )
   ) {
     throw new Error(
-      `_id can only be used with eq, in, or not_in operator: ${JSON.stringify(args.where)}`
+      `_id can only be used with eq, in, not_in or ne operator: ${JSON.stringify(args.where)}`
     );
   }
   if (args.where?.some((w) => w.mode === "insensitive")) {
