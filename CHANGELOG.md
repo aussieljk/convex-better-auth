@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- fix(adapter): work with the verification queries of Better Auth 1.7.27.
+  Before, every sign-in that uses up a verification value answered 500: the
+  one-time token of the cross domain plugin (OAuth and magic links in a
+  browser), an emailed code, and a password reset. There are three fixes.
+  A where clause can use `ne` on the id. A bound on `createdAt` beside an
+  index on other fields is a static filter, because that index ends in
+  `_creationTime`. A verification row that Better Auth reserves under an id of
+  its own (`reserveVerificationValue`) is made without that id, because Convex
+  makes the ids. That reservation is not exclusive: two requests at the same
+  moment both do the work that it guards.
+
 ## 0.14.2
 
 - fix(adapter): a create of a `rateLimit` row whose key is there adds the count

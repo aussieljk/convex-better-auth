@@ -283,8 +283,19 @@ export const convexAdapter = <
                   config.authFunctions.onCreate
                 )) as FunctionHandle<"mutation">)
               : undefined;
+          // Better Auth reserves a verification row under an id that it makes
+          // from the identifier, and uses the unique id as a lock
+          // (reserveVerificationValue). Convex makes its own ids, so the row is
+          // made without that id. The reservation is then not exclusive: two
+          // requests at the same moment both do the work that it guards, which
+          // is safe to do twice.
+          const { _id: _reservedId, ...withoutId } = data as Record<
+            string,
+            unknown
+          >;
+          const row = model === "verification" ? withoutId : data;
           return ctx.runMutation(api.adapter.create, {
-            input: { model: model as any, data: data as any },
+            input: { model: model as any, data: row as any },
             select,
             onCreateHandle: onCreateHandle,
           });

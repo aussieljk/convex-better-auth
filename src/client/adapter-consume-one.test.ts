@@ -95,3 +95,87 @@ describe("consumeOne", () => {
     expect(consumed?.id).toBe(created.id);
   });
 });
+
+// Better Auth 1.7.27 uses up a verification value in two steps: it deletes
+// the older rows of the identifier, then calls consumeOne on the newest. It
+// also reserves a row under an id that it chooses.
+describe("the verification queries of Better Auth 1.7.27", () => {
+  const identifier = "one-time-token:abc";
+  const make = (
+    adapter: ReturnType<typeof setup>["adapter"],
+    createdAt: number,
+    extra: Record<string, unknown> = {},
+    forceAllowId = false
+  ) =>
+    adapter.create<Record<string, unknown>, { id: string; createdAt: Date }>({
+      model: "verification",
+      data: {
+        identifier,
+        value: "session-token",
+        expiresAt: new Date(Date.now() + 60_000),
+        createdAt: new Date(createdAt),
+        updatedAt: new Date(createdAt),
+        ...extra,
+      },
+      forceAllowId,
+    });
+
+  it("deletes the older rows of an identifier and keeps the newest", async () => {
+    const { adapter } = setup();
+    await make(adapter, 1_000);
+    await make(adapter, 2_000);
+    const latest = await make(adapter, 3_000);
+
+    await adapter.deleteMany({
+      model: "verification",
+      where: [
+        { field: "identifier", value: identifier },
+        { field: "id", operator: "ne", value: latest.id },
+        { field: "createdAt", operator: "lte", value: latest.createdAt },
+      ],
+    });
+
+    const left = await adapter.findMany<{ id: string }>({
+      model: "verification",
+      where: [{ field: "identifier", value: identifier }],
+    });
+    expect(left.map((row) => row.id)).toEqual([latest.id]);
+  });
+
+  it("keeps a row that is newer than the bound on createdAt", async () => {
+    const { adapter } = setup();
+    const first = await make(adapter, 1_000);
+    const newer = await make(adapter, 5_000);
+
+    await adapter.deleteMany({
+      model: "verification",
+      where: [
+        { field: "identifier", value: identifier },
+        { field: "createdAt", operator: "lte", value: first.createdAt },
+      ],
+    });
+
+    const left = await adapter.findMany<{ id: string }>({
+      model: "verification",
+      where: [{ field: "identifier", value: identifier }],
+    });
+    expect(left.map((row) => row.id)).toEqual([newer.id]);
+  });
+
+  it("makes a reserved row without the id that Better Auth chose", async () => {
+    const { adapter } = setup();
+    const reserved = await make(
+      adapter,
+      1_000,
+      { id: "an-id-from-a-hash" },
+      true
+    );
+
+    expect(reserved.id).not.toBe("an-id-from-a-hash");
+    const found = await adapter.findOne<{ id: string }>({
+      model: "verification",
+      where: [{ field: "identifier", value: identifier }],
+    });
+    expect(found?.id).toBe(reserved.id);
+  });
+});
